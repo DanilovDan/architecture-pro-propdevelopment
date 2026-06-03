@@ -1,0 +1,45 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8spsprunasnonrootreadonly
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sPSPRunAsNonRootReadOnly
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8spsprunasnonrootreadonly
+
+        input_containers[c] {
+          c := input.review.object.spec.containers[_]
+        }
+
+        input_containers[c] {
+          c := input.review.object.spec.initContainers[_]
+        }
+
+        input_containers[c] {
+          c := input.review.object.spec.ephemeralContainers[_]
+        }
+
+        security_context(container) = sc {
+          sc := object.get(container, "securityContext", {})
+        }
+
+        field_is_true(container, field) {
+          object.get(security_context(container), field, false) == true
+        }
+
+        violation[{"msg": msg}] {
+          container := input_containers[_]
+          not field_is_true(container, "runAsNonRoot")
+          msg := sprintf("container <%v> must set securityContext.runAsNonRoot=true", [container.name])
+        }
+
+        violation[{"msg": msg}] {
+          container := input_containers[_]
+          not field_is_true(container, "readOnlyRootFilesystem")
+          msg := sprintf("container <%v> must set securityContext.readOnlyRootFilesystem=true", [container.name])
+        }
