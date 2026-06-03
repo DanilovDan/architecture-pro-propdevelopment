@@ -1,0 +1,112 @@
+
+==== Cluster ====
+$ kubectl config current-context
+minikube
+$ kubectl version --client --output=yaml
+clientVersion:
+  buildDate: "2026-04-15T18:01:22Z"
+  compiler: gc
+  gitCommit: 7b8c6cf0edd376b3d7c2f255142977c7f93db258
+  gitTreeState: clean
+  gitVersion: v1.35.4
+  goVersion: go1.26.2
+  major: "1"
+  minor: "35"
+  platform: darwin/arm64
+kustomizeVersion: v5.7.1
+
+
+==== Create isolated namespace ====
+$ kubectl create namespace task5-verify-1780509087
+namespace/task5-verify-1780509087 created
+
+==== Create four nginx pod/service pairs ====
+$ kubectl run front-end-app --image=nginx --labels role=front-end --expose --port 80 -n task5-verify-1780509087
+service/front-end-app created
+pod/front-end-app created
+$ kubectl run back-end-api-app --image=nginx --labels role=back-end-api --expose --port 80 -n task5-verify-1780509087
+service/back-end-api-app created
+pod/back-end-api-app created
+$ kubectl run admin-front-end-app --image=nginx --labels role=admin-front-end --expose --port 80 -n task5-verify-1780509087
+service/admin-front-end-app created
+pod/admin-front-end-app created
+$ kubectl run admin-back-end-api-app --image=nginx --labels role=admin-back-end-api --expose --port 80 -n task5-verify-1780509087
+service/admin-back-end-api-app created
+pod/admin-back-end-api-app created
+
+==== Wait for pods ====
+$ kubectl wait --for=condition=Ready pod -l role=front-end -n task5-verify-1780509087 --timeout=120s
+pod/front-end-app condition met
+$ kubectl wait --for=condition=Ready pod -l role=back-end-api -n task5-verify-1780509087 --timeout=120s
+pod/back-end-api-app condition met
+$ kubectl wait --for=condition=Ready pod -l role=admin-front-end -n task5-verify-1780509087 --timeout=120s
+pod/admin-front-end-app condition met
+$ kubectl wait --for=condition=Ready pod -l role=admin-back-end-api -n task5-verify-1780509087 --timeout=120s
+pod/admin-back-end-api-app condition met
+
+==== Apply NetworkPolicy ====
+$ kubectl apply -n task5-verify-1780509087 -f /Users/daniladanilov/Documents/architecture-pro-propdevelopment/Task5/non-admin-api-allow.yaml
+networkpolicy.networking.k8s.io/default-deny-all created
+networkpolicy.networking.k8s.io/allow-dns-egress created
+networkpolicy.networking.k8s.io/allow-front-end-to-back-end-api created
+networkpolicy.networking.k8s.io/allow-back-end-api-to-front-end created
+networkpolicy.networking.k8s.io/allow-admin-front-end-to-admin-back-end-api created
+networkpolicy.networking.k8s.io/allow-admin-back-end-api-to-admin-front-end created
+$ kubectl get networkpolicy -n task5-verify-1780509087 -o name
+networkpolicy.networking.k8s.io/allow-admin-back-end-api-to-admin-front-end
+networkpolicy.networking.k8s.io/allow-admin-front-end-to-admin-back-end-api
+networkpolicy.networking.k8s.io/allow-back-end-api-to-front-end
+networkpolicy.networking.k8s.io/allow-dns-egress
+networkpolicy.networking.k8s.io/allow-front-end-to-back-end-api
+networkpolicy.networking.k8s.io/default-deny-all
+
+==== Connectivity checks ====
+
+==== front-end -> back-end-api-app (allow) ====
+$ kubectl run test-front-end-back-end-api-app-40000 --rm -i --restart=Never --image=alpine --pod-running-timeout=60s \
+    --labels role=front-end -n task5-verify-1780509087 -- wget -qO- --timeout=2 http://back-end-api-app
+<h1>Welcome to nginx!</h1>
+[exit=0]
+RESULT: PASS, traffic allowed as expected
+
+==== front-end -> admin-back-end-api-app (deny) ====
+$ kubectl run test-front-end-admin-back-end-api-app-29000 --rm -i --restart=Never --image=alpine --pod-running-timeout=60s \
+    --labels role=front-end -n task5-verify-1780509087 -- wget -qO- --timeout=2 http://admin-back-end-api-app
+wget: download timed out
+pod "test-front-end-admin-back-end-api-app-29000" deleted from task5-verify-1780509087 namespace
+pod task5-verify-1780509087/test-front-end-admin-back-end-api-app-29000 terminated (Error)
+[exit=1]
+RESULT: PASS, traffic denied as expected
+
+==== admin-front-end -> admin-back-end-api-app (allow) ====
+$ kubectl run test-admin-front-end-admin-back-end-api-app-85000 --rm -i --restart=Never --image=alpine --pod-running-timeout=60s \
+    --labels role=admin-front-end -n task5-verify-1780509087 -- wget -qO- --timeout=2 http://admin-back-end-api-app
+<h1>Welcome to nginx!</h1>
+[exit=0]
+RESULT: PASS, traffic allowed as expected
+
+==== admin-front-end -> back-end-api-app (deny) ====
+$ kubectl run test-admin-front-end-back-end-api-app-82000 --rm -i --restart=Never --image=alpine --pod-running-timeout=60s \
+    --labels role=admin-front-end -n task5-verify-1780509087 -- wget -qO- --timeout=2 http://back-end-api-app
+wget: download timed out
+pod "test-admin-front-end-back-end-api-app-82000" deleted from task5-verify-1780509087 namespace
+pod task5-verify-1780509087/test-admin-front-end-back-end-api-app-82000 terminated (Error)
+[exit=1]
+RESULT: PASS, traffic denied as expected
+
+==== untrusted-pod -> back-end-api-app (deny) ====
+$ kubectl run test-untrusted-pod-back-end-api-app-22000 --rm -i --restart=Never --image=alpine --pod-running-timeout=60s \
+    --labels role=untrusted-pod -n task5-verify-1780509087 -- wget -qO- --timeout=2 http://back-end-api-app
+wget: download timed out
+pod "test-untrusted-pod-back-end-api-app-22000" deleted from task5-verify-1780509087 namespace
+pod task5-verify-1780509087/test-untrusted-pod-back-end-api-app-22000 terminated (Error)
+[exit=1]
+RESULT: PASS, traffic denied as expected
+
+==== Summary ====
+All Task5 NetworkPolicy checks passed.
+
+==== Cleanup ====
+Namespace deletion is queued by trap: task5-verify-1780509087
+
+[command exit=0]

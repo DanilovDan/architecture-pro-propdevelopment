@@ -1,0 +1,12 @@
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sPSPRunAsNonRootReadOnly
+metadata:
+  name: require-runasnonroot-readonly-rootfs
+spec:
+  match:
+    namespaces:
+      - audit-zone
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+
